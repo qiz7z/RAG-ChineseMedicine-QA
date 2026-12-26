@@ -385,6 +385,20 @@ section[data-testid="stSidebar"] hr {
     padding: 0;
 }
 
+.st-key-mic_boot {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+}
+.st-key-mic_boot iframe {
+    height: 0 !important;
+    width: 0 !important;
+    position: absolute;
+    border: 0;
+}
+
 /* ===== 欢迎 Hero（DeepSeek 式居中画布）===== */
 .hero {
     text-align: center !important;
@@ -873,6 +887,8 @@ section[data-testid="stSidebar"] hr {
 
 [data-testid="stChatInput"] > div {
     position: relative;
+    display: flex;
+    align-items: center;
     background-color: $surface$ !important;
     border: 1px solid #DCD8CD !important;
     border-radius: 30px !important;
@@ -948,6 +964,51 @@ section[data-testid="stSidebar"] hr {
 [data-testid="stChatInputSubmitButton"] svg {
     fill: currentColor !important;
     color: inherit !important;
+}
+
+#cm-mic-btn {
+    flex: 0 0 44px;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-right: 6px;
+    padding: 0;
+    border: 1px solid #DCD8CD;
+    background: #fff;
+    color: #1B4332;
+    border-radius: 50%;
+    cursor: pointer;
+}
+#cm-mic-btn:hover {
+    border-color: $primary$;
+    color: $primary$;
+    background: $primary_bg$;
+}
+#cm-mic-btn.on {
+    background: $primary$;
+    border-color: $primary$;
+    color: #fff;
+}
+#cm-mic-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 5.5rem;
+    transform: translateX(-50%) translateY(8px);
+    background: #1B4332;
+    color: #fff;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1000;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#cm-mic-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
 }
 
 /* 底部输入区：容器本身透明，避免出现第二条背景带 */

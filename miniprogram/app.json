@@ -47,5 +47,10 @@
     ]
   },
   "style": "v2",
-  "sitemapLocation": "sitemap.json"
+  "sitemapLocation": "sitemap.json",
+  "permission": {
+    "scope.record": {
+      "desc": "用于把语音转成文字后查询药典，不会自动发送"
+    }
+  }
 }

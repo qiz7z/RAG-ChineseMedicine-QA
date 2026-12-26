@@ -297,6 +297,20 @@ class APIClient:
         r.raise_for_status()
         return r.json()
 
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> Dict[str, Any]:
+        """上传录音，返回 {text, duration_ms, engine}。不走 JSON session，避免 multipart 被改坏。"""
+        headers = {}
+        if self.user_id:
+            headers["X-User-Id"] = self.user_id
+        r = requests.post(
+            f"{self.base_url}/api/v1/asr",
+            files={"file": (filename, audio_bytes, "application/octet-stream")},
+            headers=headers,
+            timeout=(5, 60),
+        )
+        r.raise_for_status()
+        return r.json()
+
     def delete_session(self, session_id: str) -> Dict[str, Any]:
         """删除会话"""
         r = self.session.delete(

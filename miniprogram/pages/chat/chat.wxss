@@ -173,6 +173,29 @@
   padding: 12rpx 24rpx 0;
 }
 
+.mic {
+  height: 72rpx;
+  line-height: 72rpx;
+  padding: 0 20rpx;
+  border-radius: 36rpx;
+  font-size: 24rpx;
+  white-space: nowrap;
+  background: #fff;
+  color: #1b4332;
+  border: 1rpx solid #e0ddd5;
+}
+
+.mic.on {
+  background: #2d6a4f;
+  color: #fff;
+  border-color: #2d6a4f;
+}
+
+.mic.busy {
+  color: #a9b2c0;
+  background: #e8e5dc;
+}
+
 .input {
   flex: 1;
   min-height: 72rpx;

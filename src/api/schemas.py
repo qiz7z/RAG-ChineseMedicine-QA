@@ -183,6 +183,13 @@ class ImageSearchResponse(BaseModel):
     disclaimer: str = ""
 
 
+class AsrResponse(BaseModel):
+    """语音识别结果，只转写，不自动提问。"""
+    text: str = Field("", description="识别文本；听不清时为空")
+    duration_ms: int = 0
+    engine: str = "x-asr-zh-en"
+
+
 # ============================================================
 # 会话管理接口
 # ============================================================

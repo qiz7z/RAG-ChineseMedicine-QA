@@ -17,6 +17,7 @@ API 端点：
   DELETE /api/v1/sessions/{id} - 删除会话
   GET  /api/v1/memory/facts  - 当前用户长期记忆
   DELETE /api/v1/memory/facts/{id} - 删除一条长期记忆
+  POST /api/v1/asr           - 语音转写（X-ASR，不自动问答）
   GET  /docs                 - Swagger UI 文档
 
 启动方式：
@@ -31,7 +32,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Depends, Query, Header
+from fastapi import FastAPI, File, HTTPException, Depends, Query, Header, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -44,7 +45,7 @@ from api.schemas import (
     DrugListResponse, DrugGraphResponse,
     HealthResponse, StatsResponse,
     SessionCreateResponse, SessionInfo, SessionListResponse,
-    ImageSearchResponse, ReferenceImageItem,
+    ImageSearchResponse, ReferenceImageItem, AsrResponse,
     UserFactItem, UserFactListResponse,
     ErrorResponse,
 )
@@ -459,6 +460,35 @@ async def drug_graph(
 
 
 # ============================================================
+# 语音识别（交大 X-ASR）
+# ============================================================
+
+@app.post("/api/v1/asr", response_model=AsrResponse, tags=["语音"])
+async def speech_to_text(
+    file: UploadFile = File(..., description="wav / mp3 / m4a / aac 录音，最长约 30 秒"),
+):
+    """把语音转成文字。只转写，不调用问答。"""
+    import asyncio
+
+    from speech.asr import AsrError, AsrNotReady, transcribe_bytes
+
+    data = await file.read()
+    loop = asyncio.get_event_loop()
+    try:
+        text, duration_ms = await loop.run_in_executor(
+            None, transcribe_bytes, data, file.filename or "audio.wav"
+        )
+    except AsrNotReady as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except AsrError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"语音识别失败: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="语音识别失败，请改用文字输入")
+    return AsrResponse(text=text, duration_ms=duration_ms)
+
+
+# ============================================================
 # 形态参考图
 # ============================================================
 
@@ -624,6 +654,7 @@ async def root():
             "search": "GET /api/v1/search",
             "drugs": "GET /api/v1/drugs",
             "images": "GET /api/v1/images",
+            "asr": "POST /api/v1/asr",
             "health": "GET /api/v1/health",
             "stats": "GET /api/v1/stats",
             "sessions": "GET /api/v1/sessions",

@@ -23,6 +23,30 @@ Page({
     sessionId: "",
     examples: EXAMPLES,
     scrollTo: "",
+    recording: false,
+    recognizing: false,
+  },
+
+  onLoad() {
+    this._recorder = wx.getRecorderManager()
+    this._recorder.onStop((res) => this._onRecordStop(res))
+    this._recordFormat = "wav"
+    this._recorder.onError(() => {
+      if (this._recordFormat === "wav") {
+        this._recordFormat = "mp3"
+        this.setData({ recording: true, recognizing: false })
+        this._recorder.start({
+          duration: 30000,
+          sampleRate: 16000,
+          numberOfChannels: 1,
+          encodeBitRate: 48000,
+          format: "mp3",
+        })
+        return
+      }
+      this.setData({ recording: false, recognizing: false })
+      wx.showToast({ title: "录音失败", icon: "none" })
+    })
   },
 
   onShow() {
@@ -72,6 +96,78 @@ Page({
       return m
     })
     this.setData({ messages })
+  },
+
+  onMicStart() {
+    if (this.data.loading || this.data.recognizing || this.data.recording) return
+    const start = () => {
+      this.setData({ recording: true })
+      this._recordFormat = this._recordFormat || "wav"
+      this._recorder.start({
+        duration: 30000,
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        encodeBitRate: 48000,
+        format: this._recordFormat,
+      })
+    }
+    wx.getSetting({
+      success: (res) => {
+        if (res.authSetting["scope.record"]) {
+          start()
+          return
+        }
+        wx.authorize({
+          scope: "scope.record",
+          success: start,
+          fail: () => {
+            wx.showModal({
+              title: "需要麦克风",
+              content: "语音提问需要麦克风权限，识别结果会放进输入框，不会自动发送。",
+              confirmText: "去设置",
+              success: (r) => {
+                if (r.confirm) wx.openSetting()
+              },
+            })
+          },
+        })
+      },
+    })
+  },
+
+  onMicEnd() {
+    if (!this.data.recording) return
+    this.setData({ recording: false, recognizing: true })
+    this._recorder.stop()
+  },
+
+  _onRecordStop(res) {
+    const path = res && res.tempFilePath
+    if (!path) {
+      this.setData({ recognizing: false })
+      wx.showToast({ title: "没录到声音", icon: "none" })
+      return
+    }
+    api
+      .transcribe(path)
+      .then((body) => {
+        const text = ((body && body.text) || "").trim()
+        if (!text) {
+          wx.showToast({ title: "没听清，请再说一次", icon: "none" })
+          return
+        }
+        const prev = (this.data.input || "").trim()
+        this.setData({ input: prev ? prev + text : text })
+        wx.showToast({ title: "已填入，可修改后发送", icon: "none" })
+      })
+      .catch((err) => {
+        wx.showToast({
+          title: (err && err.message) || "识别失败",
+          icon: "none",
+          duration: 2500,
+        })
+      })
+      .then(() => this.setData({ recognizing: false }))
   },
 
   send() {

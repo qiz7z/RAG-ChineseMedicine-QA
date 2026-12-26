@@ -76,6 +76,37 @@ function deleteFact(factId) {
   return request({ path: `/api/v1/memory/facts/${factId}`, method: "DELETE" })
 }
 
+function transcribe(filePath) {
+  return new Promise((resolve, reject) => {
+    const userId = getUserId()
+    wx.uploadFile({
+      url: `${apiBase}/api/v1/asr`,
+      filePath,
+      name: "file",
+      timeout: timeoutMs,
+      header: userId ? { "X-User-Id": userId } : {},
+      success(res) {
+        let body = res.data
+        try {
+          body = typeof body === "string" ? JSON.parse(body) : body
+        } catch (e) {
+          reject(new Error("识别结果无法解析"))
+          return
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(body)
+          return
+        }
+        const detail = (body && (body.detail || body.message)) || `HTTP ${res.statusCode}`
+        reject(new Error(typeof detail === "string" ? detail : JSON.stringify(detail)))
+      },
+      fail(err) {
+        reject(new Error(err.errMsg || "上传录音失败"))
+      },
+    })
+  })
+}
+
 module.exports = {
   health,
   chat,
@@ -85,4 +116,5 @@ module.exports = {
   referenceImages,
   listFacts,
   deleteFact,
+  transcribe,
 }

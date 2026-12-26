@@ -18,6 +18,7 @@
 """
 import sys
 import os
+import json
 import math
 import html
 import time
@@ -25,6 +26,7 @@ import uuid
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 # 确保 src 目录在 Python 路径中
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -254,6 +256,232 @@ def _mark_started(*_args):
     st.session_state.started = True
 
 
+def _asr_api_port() -> str:
+    from urllib.parse import urlparse
+    parsed = urlparse(API_BASE_URL)
+    if parsed.port:
+        return str(parsed.port)
+    return "443" if parsed.scheme == "https" else "8002"
+
+
+_CHAT_MIC_JS = r"""
+(function () {
+  if (window.__cmMicInit) {
+    if (typeof window.__cmMicMount === "function") window.__cmMicMount();
+    return;
+  }
+  window.__cmMicInit = true;
+  var apiPort = __API_PORT__;
+  var apiBase = location.protocol + "//" + location.hostname + ":" + apiPort;
+  var MIC_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 11a5.5 5.5 0 0 0 11 0" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 16.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  var rec = null;
+  var recTimer = null;
+  var busy = false;
+
+  function toast(msg) {
+    var el = document.getElementById("cm-mic-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "cm-mic-toast";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add("show");
+    setTimeout(function () { el.classList.remove("show"); }, 3200);
+  }
+
+  function setChatText(text) {
+    var ta = document.querySelector('[data-testid="stChatInputTextArea"]')
+      || document.querySelector('[data-testid="stChatInput"] textarea');
+    if (!ta) return;
+    var desc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (desc && desc.set) desc.set.call(ta, text);
+    else ta.value = text;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    ta.dispatchEvent(new Event("change", { bubbles: true }));
+    ta.focus();
+  }
+
+  function transcribe(blob, name) {
+    busy = true;
+    toast("正在识别…");
+    var fd = new FormData();
+    fd.append("file", blob, name);
+    fetch(apiBase + "/api/v1/asr", { method: "POST", body: fd })
+      .then(function (res) {
+        return res.json().then(function (body) { return { res: res, body: body || {} }; })
+          .catch(function () { return { res: res, body: {} }; });
+      })
+      .then(function (pack) {
+        if (!pack.res.ok) {
+          var detail = pack.body.detail || pack.body.message || ("HTTP " + pack.res.status);
+          toast(typeof detail === "string" ? detail : "识别失败");
+          return;
+        }
+        var text = (pack.body.text || "").trim();
+        if (!text) { toast("没听清，请再说一次"); return; }
+        var ta = document.querySelector('[data-testid="stChatInputTextArea"]')
+          || document.querySelector('[data-testid="stChatInput"] textarea');
+        var prev = ((ta && ta.value) || "").trim();
+        setChatText(prev ? prev + text : text);
+        toast("已填入，可修改后发送");
+      })
+      .catch(function () {
+        toast("识别失败，请确认后端已启动，并同时转发 8002 端口");
+      })
+      .then(function () {
+        busy = false;
+        var btn = document.getElementById("cm-mic-btn");
+        if (btn) btn.classList.remove("on");
+      });
+  }
+
+  function encodeWav(float32, sampleRate) {
+    var n = float32.length;
+    var buf = new ArrayBuffer(44 + n * 2);
+    var view = new DataView(buf);
+    function wstr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
+    wstr(0, "RIFF");
+    view.setUint32(4, 36 + n * 2, true);
+    wstr(8, "WAVE");
+    wstr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    wstr(36, "data");
+    view.setUint32(40, n * 2, true);
+    var off = 44;
+    for (var i = 0; i < n; i++) {
+      var s = Math.max(-1, Math.min(1, float32[i]));
+      view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      off += 2;
+    }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  function startRec(btn) {
+    var host = location.hostname;
+    var local = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    if (!window.isSecureContext && !local) {
+      toast("请用 http://127.0.0.1:8501 打开（把 8501 转到本机）。局域网 IP 浏览器禁止麦克风。");
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("当前浏览器不支持麦克风");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      var src = ctx.createMediaStreamSource(stream);
+      var proc = ctx.createScriptProcessor(4096, 1, 1);
+      var chunks = [];
+      proc.onaudioprocess = function (e) {
+        chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      };
+      var mute = ctx.createGain();
+      mute.gain.value = 0;
+      src.connect(proc);
+      proc.connect(mute);
+      mute.connect(ctx.destination);
+      rec = { stream: stream, ctx: ctx, proc: proc, mute: mute, chunks: chunks };
+      btn.classList.add("on");
+      btn.title = "再点结束录音";
+      toast("正在录音，再点麦克风结束");
+      recTimer = setTimeout(function () { stopRec(btn); }, 30000);
+    }).catch(function (err) {
+      var name = (err && err.name) || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        toast("浏览器拒绝了麦克风，请在地址栏允许麦克风权限");
+      } else if (name === "SecurityError" || name === "NotSupportedError") {
+        toast("请用 http://127.0.0.1:8501 打开，不要用局域网 IP");
+      } else {
+        toast("无法打开麦克风：" + (err && err.message ? err.message : name));
+      }
+    });
+  }
+
+  function stopRec(btn) {
+    if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+    var session = rec;
+    rec = null;
+    btn.classList.remove("on");
+    btn.title = "语音转文字";
+    if (!session) return;
+    try { session.proc.disconnect(); } catch (e) {}
+    try { session.mute.disconnect(); } catch (e) {}
+    session.stream.getTracks().forEach(function (t) { t.stop(); });
+    try { session.ctx.close(); } catch (e) {}
+    var total = session.chunks.reduce(function (n, a) { return n + a.length; }, 0);
+    if (total < 1600) { toast("没录到声音"); return; }
+    var pcm = new Float32Array(total);
+    var o = 0;
+    for (var i = 0; i < session.chunks.length; i++) {
+      pcm.set(session.chunks[i], o);
+      o += session.chunks[i].length;
+    }
+    transcribe(encodeWav(pcm, session.ctx.sampleRate || 16000), "record.wav");
+  }
+
+  function onMicClick(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var btn = e.currentTarget;
+    if (busy) return;
+    if (rec) stopRec(btn);
+    else startRec(btn);
+  }
+
+  function mount() {
+    var send = document.querySelector('[data-testid="stChatInputSubmitButton"]');
+    if (!send) return;
+    var btn = document.getElementById("cm-mic-btn");
+    if (btn && send.parentNode && send.parentNode.contains(btn)) return;
+    if (btn) btn.remove();
+    btn = document.createElement("button");
+    btn.id = "cm-mic-btn";
+    btn.type = "button";
+    btn.title = "语音转文字";
+    btn.setAttribute("aria-label", "语音转文字");
+    btn.innerHTML = MIC_SVG;
+    btn.addEventListener("click", onMicClick);
+    send.parentNode.insertBefore(btn, send);
+  }
+
+  window.__cmMicMount = mount;
+  mount();
+  if (!window.__cmMicObs) {
+    window.__cmMicObs = new MutationObserver(mount);
+    window.__cmMicObs.observe(document.body, { childList: true, subtree: true });
+  }
+})();
+"""
+
+
+def _mount_chat_mic() -> None:
+    """把麦克风嵌进提问胶囊：脚本注入父页面，避免 iframe 抢手势导致改成上传。"""
+    port = _asr_api_port()
+    payload = json.dumps(_CHAT_MIC_JS.replace("__API_PORT__", json.dumps(port)))
+    with st.container(key="mic_boot"):
+        components.html(
+            "<!DOCTYPE html><html><body><script>(function(){"
+            "var d=window.parent.document;"
+            "var old=d.getElementById('cm-mic-script');"
+            "if(old) old.remove();"
+            "var s=d.createElement('script');"
+            "s.id='cm-mic-script';"
+            "s.text=" + payload + ";"
+            "d.documentElement.appendChild(s);"
+            "})();</script></body></html>",
+            height=0,
+            scrolling=False,
+        )
+
+
 def _home_submit(*args):
     """
     首页内联输入框的提交回调。
@@ -352,6 +580,8 @@ with st.sidebar:
                 _delete_conversation(conv)
                 st.rerun()
 
+        st.caption("提问框里发送按钮左侧的麦克风可语音转文字。")
+
         if active and active.get("session_id"):
             turns = len(active["messages"]) // 2
             st.caption(f"当前会话 `{active['session_id'][:16]}…` · {turns} 轮")
@@ -411,6 +641,7 @@ def render_chat_page():
                 key="home_chat_input",
                 on_submit=_home_submit,
             )
+            _mount_chat_mic()
 
             example_questions = [
                 "人参的性味归经是什么？",
@@ -476,6 +707,7 @@ def render_chat_page():
             key="chat_input",
             on_submit=_mark_started,
         )
+        _mount_chat_mic()
 
     if pending and not user_input:
         user_input = pending

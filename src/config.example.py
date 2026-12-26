@@ -166,3 +166,13 @@ ENABLE_FORMAT_BEAUTIFY = True       # 是否启用格式美化
 
 # --- 提示词中的安全提醒 ---
 MEDICAL_DISCLAIMER = "具体用药请遵医嘱。"
+
+# --- 语音识别（交大 X-LANCE X-ASR-zh-en + sherpa-onnx） ---
+ASR_MODEL_DIR = os.environ.get(
+    "ASR_MODEL_DIR",
+    os.path.join(MODELS_DIR, "x-asr-zh-en"),
+)
+ASR_PROVIDER = os.environ.get("ASR_PROVIDER", "cpu")  # cpu / cuda
+ASR_NUM_THREADS = int(os.environ.get("ASR_NUM_THREADS", "2"))
+ASR_MAX_SECONDS = 30
+ASR_MAX_BYTES = 6 * 1024 * 1024

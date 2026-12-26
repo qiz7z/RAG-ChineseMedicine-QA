@@ -80,6 +80,12 @@
   <view class="composer safe-bottom">
     <view class="disclaimer">本回答依据药典检索生成，不能替代执业医师诊断或处方。具体用药请遵医嘱。</view>
     <view class="bar">
+      <view
+        class="mic {{recording ? 'on' : ''}} {{recognizing ? 'busy' : ''}}"
+        catchtouchstart="onMicStart"
+        catchtouchend="onMicEnd"
+        catchtouchcancel="onMicEnd"
+      >{{recording ? '松手' : (recognizing ? '识别' : '语音')}}</view>
       <textarea
         class="input"
         value="{{input}}"
@@ -89,7 +95,7 @@
         auto-height
         adjust-position
         show-confirm-bar="{{false}}"
-        placeholder="给《中国药典》提问…"
+        placeholder="{{recording ? '正在录音，松手结束…' : '给《中国药典》提问…'}}"
         bindinput="onInput"
         bindconfirm="send"
       />
